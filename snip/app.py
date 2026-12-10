@@ -1,4 +1,4 @@
-"""Ablauf: Druck-Taste → Einfrieren + Menü → Screenshot oder Aufnahme.
+"""Ablauf: Druck-Taste → Einfrieren + Auswahl → Screenshot oder Aufnahme.
 
 snip läuft nur einmal. Ein weiterer Aufruf (erneuter Druck auf die Taste) landet
 über D-Bus bei der laufenden Instanz: läuft eine Aufnahme, wird sie beendet,
@@ -12,10 +12,10 @@ import signal
 from gi.repository import Gio, GLib, Gtk
 
 from . import config, deps
-from .freeze import FreezeOverlay
+from .freeze import FreezeOverlay, Selection
 from .output import deliver_screenshot, finish_recording
 from .recorder import Recorder
-from .util import notify, pixbuf_from_png, run_async, stamp
+from .util import notify, stamp
 
 APP_ID = "local.snip.Snip"
 
@@ -76,62 +76,45 @@ class SnipApp(Gtk.Application):
             deps.install(need, self._end)
             return False
         try:
-            FreezeOverlay(self._on_choice)
+            FreezeOverlay(self._on_selection)
         except RuntimeError:
             notify("Der Bildschirm konnte nicht aufgenommen werden.", "dialog-error")
             self._end()
         return False
 
-    def _on_choice(self, choice: str, overlay: FreezeOverlay) -> None:
-        if choice == "full":                # Bild wurde schon beim Drücken aufgenommen
-            overlay.close()
-            GLib.idle_add(self._deliver, overlay.shot)
-        elif choice == "area":
-            def captured(_ok: bool, data: bytes | None) -> None:
-                overlay.close()
-                pixbuf = pixbuf_from_png(data) if data else None
-                if pixbuf:
-                    self._deliver(pixbuf)
-                else:                       # in Flameshot abgebrochen
-                    self._end()
-            # Das Standbild bleibt stehen, Flameshot fotografiert es.
-            run_async(["flameshot", "gui", "--raw"], captured, stdout=True)
-        elif choice in ("mp4", "gif"):
-            overlay.close()
-            self._select_region(choice)
-        else:
-            overlay.close()
+    def _on_selection(self, sel: Selection | None, overlay: FreezeOverlay) -> None:
+        overlay.close()
+        if sel is None:
             self._end()
+        elif sel.target == "image":
+            # Aus dem eingefrorenen Bild ausschneiden (copy: vom großen Bild lösen)
+            pixbuf = overlay.shot.new_subpixbuf(sel.x, sel.y, sel.w, sel.h).copy()
+            GLib.idle_add(self._deliver, pixbuf)
+        else:
+            # Kurz warten, bis das Standbild vom Bildschirm verschwunden ist,
+            # sonst landen seine letzten Bilder im Video.
+            GLib.timeout_add(200, self._start_recording, sel)
 
     def _deliver(self, pixbuf) -> bool:
         deliver_screenshot(self.cfg, pixbuf, self._end)
         return False
 
-    def _select_region(self, mode: str) -> None:
-        def selected(ok: bool, data: bytes | None) -> None:
-            try:
-                x, y, w, h = map(int, (data or b"").split())
-            except ValueError:              # Esc in slop
-                self._end()
-                return
-            w -= w % 2                      # H.264 braucht gerade Maße
-            h -= h % 2
-            if not ok or w <= 0 or h <= 0:
-                self._end()
-                return
-            out = self.cfg.videos / f"Aufnahme_{stamp()}.{mode}"
-            try:
-                out.parent.mkdir(parents=True, exist_ok=True)
-            except OSError as e:
-                notify(f"Ordner kann nicht angelegt werden:\n{e}", "dialog-error")
-                self._end()
-                return
-            self.recorder = Recorder(
-                x, y, w, h, self.cfg.fps,
-                lambda parts, segdir: self._recorded(mode, out, parts, segdir))
-
-        run_async(["slop", "-f", "%x %y %w %h", "-b", "2", "-c", "0.9,0.2,0.2,0.8"],
-                  selected, stdout=True)
+    def _start_recording(self, sel: Selection) -> bool:
+        w, h = sel.w - sel.w % 2, sel.h - sel.h % 2     # H.264 braucht gerade Maße
+        if w <= 0 or h <= 0:
+            self._end()
+            return False
+        out = self.cfg.videos / f"Aufnahme_{stamp()}.{sel.target}"
+        try:
+            out.parent.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            notify(f"Ordner kann nicht angelegt werden:\n{e}", "dialog-error")
+            self._end()
+            return False
+        self.recorder = Recorder(
+            sel.x, sel.y, w, h, self.cfg.fps,
+            lambda parts, segdir: self._recorded(sel.target, out, parts, segdir))
+        return False
 
     def _recorded(self, mode: str, out, parts: list[str], segdir: str) -> None:
         self.recorder = None

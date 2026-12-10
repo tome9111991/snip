@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import Callable
 
-from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk
+from gi.repository import Gdk, Gio, GLib, Gtk
 
 
 def stamp() -> str:
@@ -54,15 +54,6 @@ def run_async(argv: list[str], done: Callable[[bool, bytes | None], None],
 
     proc.communicate_async(None, None, finished)
 
-
-def pixbuf_from_png(data: bytes) -> GdkPixbuf.Pixbuf | None:
-    try:
-        loader = GdkPixbuf.PixbufLoader.new_with_type("png")
-        loader.write(data)
-        loader.close()
-        return loader.get_pixbuf()
-    except GLib.Error:
-        return None
 
 
 _css_loaded: set[bytes] = set()

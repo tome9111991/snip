@@ -1,6 +1,7 @@
 """Prüft, ob alle benötigten Programme da sind, und installiert fehlende nach Rückfrage."""
 from __future__ import annotations
 
+import importlib.util
 import shutil
 import subprocess
 import threading
@@ -12,12 +13,24 @@ from gi.repository import GLib
 from .util import notify
 from .widgets import ProgressWindow, ask, show_text
 
-# Programme, die snip aufruft. Python mit GTK prüft schon der Starter.
-REQUIRED = ["flameshot", "ffmpeg", "slop", "xclip", "gifsicle", "notify-send"]
+# Programme, die snip aufruft, und Python-Module (Präfix "py:"), die es importiert.
+# Python mit GTK prüft schon der Starter.
+REQUIRED = ["ffmpeg", "xclip", "gifsicle", "notify-send", "py:Xlib", "py:cairo"]
+
+
+def _present(item: str) -> bool:
+    if item.startswith("py:"):
+        return importlib.util.find_spec(item[3:]) is not None
+    return shutil.which(item) is not None
 
 
 def missing() -> list[str]:
-    return [cmd for cmd in REQUIRED if not shutil.which(cmd)]
+    return [item for item in REQUIRED if not _present(item)]
+
+
+def _names(items: list[str]) -> str:
+    """Für Meldungen: "py:Xlib" → "Python-Modul Xlib"."""
+    return ", ".join(f"Python-Modul {i[3:]}" if i.startswith("py:") else i for i in items)
 
 
 def package_manager() -> str | None:
@@ -27,6 +40,11 @@ def package_manager() -> str | None:
 def package_names(cmd: str, pm: str) -> list[str]:
     if cmd == "notify-send":
         return {"apt-get": ["libnotify-bin"], "zypper": ["libnotify-tools"]}.get(pm, ["libnotify"])
+    if cmd == "py:Xlib":
+        return {"pacman": ["python-xlib"], "zypper": ["python3-python-xlib"]}.get(pm, ["python3-xlib"])
+    if cmd == "py:cairo":   # GTK-Anbindung für Cairo, bringt pycairo mit
+        return {"apt-get": ["python3-gi-cairo"], "pacman": ["python-cairo"],
+                "zypper": ["python3-cairo"]}.get(pm, ["python3-gobject-cairo"])
     return [cmd]
 
 
@@ -91,7 +109,7 @@ def install(cmds: list[str], done: Callable[[bool], None]) -> None:
     """Fragt nach und installiert die fehlenden Programme; danach done(alles_da)."""
     pm = package_manager()
     if pm is None:
-        notify(f"Fehlende Programme: {' '.join(cmds)}\nBitte über den Paketmanager installieren.",
+        notify(f"Fehlende Programme: {_names(cmds)}\nBitte über den Paketmanager installieren.",
                "dialog-error")
         done(False)
         return
@@ -128,7 +146,7 @@ def install(cmds: list[str], done: Callable[[bool], None]) -> None:
             show_text(f"snip – Installation fehlgeschlagen (Code {rc})", log)
             done(False)
         elif still := missing():
-            notify(f"Installation unvollständig, es fehlt noch: {' '.join(still)}", "dialog-error")
+            notify(f"Installation unvollständig, es fehlt noch: {_names(still)}", "dialog-error")
             done(False)
         else:
             notify("Alle Pakete installiert – snip ist startklar.", "emblem-default")
@@ -143,7 +161,7 @@ def check_cli() -> int:
     if not need:
         print("snip: alle Abhängigkeiten vorhanden.")
         return 0
-    print(f"snip: es fehlen: {' '.join(need)}")
+    print(f"snip: es fehlen: {_names(need)}")
     if pm := package_manager():
         pkgs = [p for c in need for p in package_names(c, pm)]
         print(f"Installieren mit:\n  sudo {' '.join(install_command(pm, pkgs))}")

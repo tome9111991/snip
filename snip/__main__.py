@@ -1,6 +1,6 @@
 """Einstieg:  python3 -m snip [--pause | --check | --demo-install]
 
-    snip              Menü öffnen; läuft eine Aufnahme, wird sie beendet
+    snip              Bildschirm einfrieren und auswählen; läuft eine Aufnahme, wird sie beendet
     snip --pause      laufende Aufnahme pausieren / fortsetzen
     snip --check      prüfen, ob alle benötigten Programme installiert sind
     snip --demo-install   Installationsfenster ansehen, ohne etwas zu installieren
