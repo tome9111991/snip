@@ -14,6 +14,7 @@ Wird der Ordner verschoben, den Verweis neu anlegen:
 | `snip/freeze.py` | Bildschirm einfrieren, Leiste anzeigen, Bereich / Fenster / Vollbild auswählen |
 | `snip/windows.py` | Position der sichtbaren Fenster auslesen (für den Fenster-Modus) |
 | `snip/editor.py` | Screenshot bearbeiten (Stift, Marker, Formen, Schwärzen, Zuschneiden) und ablegen |
+| `snip/ocr.py` | Texterkennung mit tesseract, Persönliches (E-Mail, Telefon, IBAN) finden |
 | `snip/recorder.py` | Videoaufnahme mit Rahmen, Steuerfeld, Leistensymbol und Pause |
 | `snip/output.py` | Screenshot ablegen (Zwischenablage/Datei), Video zusammenfügen, GIF erstellen |
 | `snip/deps.py` | fehlende Programme erkennen und installieren |
@@ -37,6 +38,10 @@ Bearbeitungsfenster:
 - **Zuschneiden** zeigt das ganze Bild, das Weggeschnittene abgedunkelt. Den gestrichelten
   Rahmen an Ecken und Kanten ziehen, innen anfassen zum Verschieben, außerhalb neu aufziehen.
   `Enter` kehrt zum vorigen Werkzeug zurück.
+- **Text** (`9`) erkennt den Text im Bild und hebt die Wörter hervor. Zum Markieren darüber
+  ziehen, `Strg+C` kopiert die Markierung (oder alles), `Strg+A` markiert alles.
+  „Persönliches schwärzen“ legt Balken über E-Mail-Adressen, Telefonnummern und IBANs.
+  Geschwärzter Text wird nie mitkopiert.
 - **Farbe und Stärke** gelten für Stift und Formen gemeinsam, der Textmarker hat eigene.
 - `Strg+Z` / `Strg+Y` nimmt zurück bzw. wiederholt, auch das Zuschneiden.
 - **Ablegen:** `Enter` oder `Strg+C` kopiert, `Strg+S` speichert, `Strg+Umschalt+S` fragt nach
@@ -45,4 +50,5 @@ Bearbeitungsfenster:
 Aufrufe: `snip-py`, `snip-py --pause`, `snip-py --check`, `snip-py --demo-install`.
 
 Benötigt: Python 3.11+ mit PyGObject (GTK 3), pycairo und python-xlib, dazu ffmpeg, xclip, gifsicle, notify-send.
+Für die Texterkennung tesseract mit Deutsch (`tesseract-ocr-deu`); snip bietet die Installation beim ersten Benutzen an.
 GTK 3 ist Absicht: GTK 4 kann keine Fenster mehr positionieren, das brauchen Rahmen und Overlay.

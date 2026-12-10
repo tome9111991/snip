@@ -26,6 +26,12 @@ def _copy_to_clipboard(pixbuf: GdkPixbuf.Pixbuf) -> None:
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
 
 
+def copy_text(text: str) -> None:
+    """Text in die Zwischenablage; wie beim Bild über xclip, damit er snip überlebt."""
+    subprocess.run(["xclip", "-selection", "clipboard"], input=text.encode(),
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+
+
 def _ask_filename(suggestion: Path, parent: Gtk.Window | None) -> Path | None:
     dialog = Gtk.FileChooserDialog(title="Screenshot speichern", action=Gtk.FileChooserAction.SAVE,
                                    transient_for=parent, modal=True)

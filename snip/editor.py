@@ -1,11 +1,16 @@
 """Bearbeiten: Screenshot beschriften, zuschneiden und danach ablegen.
 
-    [✏️ 🖍️ ↗ ▭ ◯ ⬛ ⌫ ✂️]  |  Farben  |  Stärke  |  ↶ ↷
+    [✏️ 🖍️ ↗ ▭ ◯ ⬛ ⌫ ✂️ 🔤]  |  Farben  |  Stärke  |  ↶ ↷
+    (nur beim Text-Werkzeug:  N Wörter …  [Alles kopieren] [Auswahl kopieren] [Schwärzen])
     ─────────────────────── Bild ───────────────────────
     [Verwerfen]          [Speichern unter …] [Beides] [Speichern] [Kopieren]
 
 Beim Zuschneiden ist das ganze Bild zu sehen, das Weggeschnittene abgedunkelt; der
 gestrichelte Rahmen lässt sich an Ecken und Kanten ziehen oder als Ganzes verschieben.
+
+Das Text-Werkzeug erkennt den Text im aktuellen Bild (ocr.py), hebt die Wörter hervor
+und lässt sie durch Ziehen markieren und kopieren; E-Mail-Adressen, Telefonnummern und
+IBANs lassen sich mit einem Klick schwärzen.
 
 Striche sind Objekte über dem unveränderten Bild. Jeder Schritt ergibt einen neuen
 Zustand (Striche + Zuschnitt), daraus folgen Rückgängig und Wiederholen; der
@@ -15,13 +20,14 @@ Erst beim Ablegen wird das fertige Bild berechnet.
 from __future__ import annotations
 
 import math
+import subprocess
 from dataclasses import dataclass, field
 from typing import Callable
 
 import cairo
 from gi.repository import Gdk, GdkPixbuf, Gtk
 
-from . import output
+from . import deps, ocr, output
 from .config import Config
 from .util import add_css
 from .widgets import ask
@@ -41,6 +47,7 @@ TOOLS = [
     ("redact", "⬛", "Schwärzen", "6"),
     ("eraser", "⌫", "Radierer (löscht ganze Striche)", "7"),
     ("crop", "✂️", "Zuschneiden – Rahmen ziehen oder anpassen, Enter: fertig", "8"),
+    ("text", "🔤", "Text erkennen – zum Markieren über den Text ziehen", "9"),
 ]
 COLORS: list[tuple[str, RGB]] = [
     ("Rot", (0.88, 0.11, 0.14)), ("Orange", (1.0, 0.47, 0.0)), ("Gelb", (0.96, 0.83, 0.18)),
@@ -179,7 +186,7 @@ class Editor(Gtk.Window):
         self.size = {"ink": 1, "marker": 1}
         self.syncing = False
 
-        self.last_tool = "pen"                      # wohin Enter aus dem Zuschneiden zurückkehrt
+        self.last_tool = "pen"              # wohin Enter aus Zuschneiden/Text zurückkehrt
         self.full: Crop = (0, 0, iw, ih)
 
         self.current: Item | None = None            # Strich, der gerade entsteht
@@ -191,6 +198,17 @@ class Editor(Gtk.Window):
         self.grab_from: Point = (0, 0)
         self.grab_rect: Edges = (0, 0, 0, 0)
         self.cursor_name = ""
+
+        # Texterkennung: Wörter gehören zu genau einem Zustand (words_key), solange
+        # tesseract läuft, steht dessen Zustand in ocr_running
+        self.words: list[ocr.Word] = []
+        self.words_key: object = None
+        self.ocr_running: object = None
+        self.ocr_failed = False
+        self.sel: tuple[int, int] | None = None     # markierte Wörter (erstes, letztes)
+        self.sel_anchor: int | None = None          # wo das Markieren begann (None: fertig)
+        self.text_note = ""                         # Rückmeldung in der Textleiste
+        self.closed = False
 
         add_css(CSS)
         self._build(iw, ih)
@@ -213,10 +231,11 @@ class Editor(Gtk.Window):
         self._focus_id = self.connect("focus-in-event", self._on_first_focus)
         self.connect("key-press-event", self._on_key)
         self.connect("delete-event", lambda *_: self._discard() or True)
-        self.connect("destroy", lambda *_: self.done())
+        self.connect("destroy", self._on_destroy)
 
         vbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         vbox.pack_start(self._build_toolbar(), False, False, 0)
+        vbox.pack_start(self._build_text_bar(), False, False, 0)
         vbox.pack_start(Gtk.Separator(), False, False, 0)
 
         self.canvas = Gtk.DrawingArea(hexpand=True, vexpand=True)
@@ -292,6 +311,33 @@ class Editor(Gtk.Window):
             bar.pack_start(b, False, False, 0)
         return bar
 
+    def _build_text_bar(self) -> Gtk.Revealer:
+        box = Gtk.Box(spacing=6, margin=6, margin_top=0)
+        self.text_spinner = Gtk.Spinner()
+        self.text_label = Gtk.Label(xalign=0)
+        box.pack_start(self.text_spinner, False, False, 0)
+        box.pack_start(self.text_label, True, True, 0)
+        self.text_buttons: dict[str, Gtk.Button] = {}
+        for key, label, tip, handler in (
+                ("redact", "⬛ Persönliches schwärzen", "E-Mail-Adressen, Telefonnummern und IBANs",
+                 self._redact_private),
+                ("selection", "Auswahl kopieren", "Strg+C", lambda: self._copy_text(True)),
+                ("all", "Alles kopieren", "Strg+C, wenn nichts markiert ist",
+                 lambda: self._copy_text(False))):
+            b = Gtk.Button(label=label)
+            b.set_can_focus(False)
+            b.set_tooltip_text(tip)
+            b.connect("clicked", lambda _b, h=handler: h())
+            box.pack_end(b, False, False, 0)
+            self.text_buttons[key] = b
+        self.text_bar = Gtk.Revealer()
+        self.text_bar.add(box)
+        return self.text_bar
+
+    def _on_destroy(self, *_args: object) -> None:
+        self.closed = True              # tesseract kann noch laufen: Ergebnis dann verwerfen
+        self.done()
+
     def _build_actions(self) -> Gtk.Box:
         box = Gtk.Box(spacing=6, margin=8)
         discard = Gtk.Button(label="Verwerfen")
@@ -347,7 +393,7 @@ class Editor(Gtk.Window):
 
     def _select_tool(self, tool: str) -> None:
         self._cancel_drag()
-        if tool != "crop":
+        if tool not in ("crop", "text"):
             self.last_tool = tool
         self.tool = tool
         styled = tool in SIZES
@@ -358,7 +404,10 @@ class Editor(Gtk.Window):
             self.syncing = False
         for b in self.color_buttons + self.size_buttons:
             b.set_sensitive(styled)
-        self._set_cursor("crosshair")
+        self._set_cursor("default" if tool == "text" else "crosshair")
+        self.text_bar.set_reveal_child(tool == "text")
+        if tool == "text":
+            self._start_ocr()
         self.canvas.queue_draw()            # beim Zuschneiden ist das ganze Bild zu sehen
 
     def _set_style(self, what: str, index: int) -> None:
@@ -382,12 +431,14 @@ class Editor(Gtk.Window):
 
     def _undo(self) -> None:
         self._cancel_drag()
+        self.text_note = ""
         if self.pos > 0:
             self.pos -= 1
             self._update_history()
 
     def _redo(self) -> None:
         self._cancel_drag()
+        self.text_note = ""
         if self.pos < len(self.states) - 1:
             self.pos += 1
             self._update_history()
@@ -395,6 +446,8 @@ class Editor(Gtk.Window):
     def _update_history(self) -> None:
         self.undo_button.set_sensitive(self.pos > 0)
         self.redo_button.set_sensitive(self.pos < len(self.states) - 1)
+        if self.tool == "text":             # anderes Bild: Text neu erkennen
+            self._start_ocr()
         self.canvas.queue_draw()
 
     # ------------------------------------------------------------ Ansicht
@@ -449,6 +502,8 @@ class Editor(Gtk.Window):
         self._paint(cr, self._shown_items())
         if self.tool == "crop":
             self._draw_crop_frame(cr, s)
+        elif self.tool == "text":
+            self._draw_words(cr, s)
         cr.restore()
         return True
 
@@ -497,6 +552,19 @@ class Editor(Gtk.Window):
         cr.set_source_rgb(1, 1, 1)
         cr.move_to(lx + pad - ext.x_bearing, ly + pad + 12 / s - 2 / s)
         cr.show_text(text)
+
+    def _draw_words(self, cr: cairo.Context, s: float) -> None:
+        """Erkannte Wörter hell hinterlegen, markierte kräftig."""
+        if not self._words_valid():
+            return
+        pad = 2 / s
+        lo, hi = self.sel if self.sel else (-1, -2)
+        for alpha, chosen in ((0.18, False), (0.45, True)):
+            for i, w in enumerate(self.words):
+                if (lo <= i <= hi) == chosen:
+                    cr.rectangle(w.x - pad, w.y - pad, w.w + 2 * pad, w.h + 2 * pad)
+            cr.set_source_rgba(0.21, 0.52, 0.89, alpha)
+            cr.fill()
 
     # ------------------------------------------------------------ Zuschneiden
     def _crop_edges(self) -> Edges:
@@ -577,6 +645,8 @@ class Editor(Gtk.Window):
         p = self._to_image(ev)
         if self.tool == "crop":
             self._crop_press(p)
+        elif self.tool == "text":
+            self._text_press(p)
         elif self.tool == "eraser":
             self.erased = list(self.items)
             self._erase_at(p)
@@ -604,9 +674,13 @@ class Editor(Gtk.Window):
             self._erase_at(p)
         elif self.crop_grab:
             self._crop_motion(p)
+        elif self.sel_anchor is not None:
+            self._text_motion(p)
         else:
             if self.tool == "crop":                     # Mauszeiger zeigt, was man greift
                 self._set_cursor(CROP_CURSORS[self._crop_part(p)])
+            elif self.tool == "text":
+                self._set_cursor("text" if self._word_at(p) is not None else "default")
             return True
         self.canvas.queue_draw()
         return True
@@ -626,6 +700,7 @@ class Editor(Gtk.Window):
         elif self.crop_grab:
             self._crop_release()
             self._set_cursor(CROP_CURSORS[self._crop_part(self._to_image(ev))])
+        self.sel_anchor = None
         self.canvas.queue_draw()
         return True
 
@@ -643,6 +718,7 @@ class Editor(Gtk.Window):
         busy = bool(self.current or self.erased is not None or self.crop_grab)
         self.current, self.erased = None, None
         self.crop_edit, self.crop_grab = None, ""
+        self.sel_anchor = None
         if busy:
             self.canvas.queue_draw()
         return busy
@@ -657,6 +733,11 @@ class Editor(Gtk.Window):
                 self._redo() if shift else self._undo()
             elif low == "y":
                 self._redo()
+            elif low == "c" and self.tool == "text":
+                self._copy_text(self.sel is not None)
+            elif low == "a" and self.tool == "text":
+                if self._words_valid() and self.words:
+                    self._set_selection((0, len(self.words) - 1))
             elif low == "c":
                 self._finish(output.CLIPBOARD)
             elif low == "s":
@@ -665,11 +746,15 @@ class Editor(Gtk.Window):
                 return False
             return True
         if name == "Escape":
-            if not self._cancel_drag():
+            if self._cancel_drag():
+                pass
+            elif self.tool == "text" and self.sel:
+                self._set_selection(None)
+            else:
                 self._discard()
             return True
         if name in ("Return", "KP_Enter"):
-            if self.tool == "crop":             # Zuschneiden fertig: zurück zum Zeichnen
+            if self.tool in ("crop", "text"):   # fertig: zurück zum Zeichnen
                 self.tool_buttons[self.last_tool].set_active(True)
             else:
                 self._finish(output.CLIPBOARD)
@@ -681,14 +766,152 @@ class Editor(Gtk.Window):
                 return True
         return False
 
+    # ------------------------------------------------------------ Texterkennung
+    def _words_valid(self) -> bool:
+        return self.words_key is self.states[self.pos]
+
+    def _start_ocr(self) -> None:
+        key = self.states[self.pos]
+        if self._words_valid() or self.ocr_running is key:
+            self._update_text_bar()
+            return
+        if not deps.present("ocr"):
+            self._update_text_bar()
+
+            def installed(ok: bool) -> None:
+                if self.closed:
+                    return
+                if ok and self.tool == "text":
+                    self._start_ocr()
+                elif self.tool == "text":
+                    self.tool_buttons[self.last_tool].set_active(True)
+
+            deps.install(["ocr"], installed, purpose="die Texterkennung")
+            return
+        self.ocr_running, self.ocr_failed, self.sel = key, False, None
+        self._update_text_bar()
+        cx, cy = self.crop[:2]
+
+        def recognized(words: list[ocr.Word] | None) -> None:
+            if self.closed:
+                return
+            if self.ocr_running is key:
+                self.ocr_running = None
+            if self.states[self.pos] is not key:    # Bild hat sich inzwischen geändert
+                if self.tool == "text":
+                    self._start_ocr()
+                return
+            for w in words or []:                   # vom Zuschnitt aufs ganze Bild
+                w.x += cx
+                w.y += cy
+            # Erkannt wurde ohne Schwärzungen (sonst liest tesseract die Balken als Wörter);
+            # was darunter liegt, fällt hier heraus und kommt nie in die Zwischenablage
+            hidden = [_box(it.points[0], it.points[-1]) for it in key[0]
+                      if it.kind == "redact" and len(it.points) >= 2]
+            self.ocr_failed = words is None
+            self.words = [w for w in words or [] if not ocr.mostly_covered(w, hidden)]
+            self.words_key = key
+            self._update_text_bar()
+            self.canvas.queue_draw()
+
+        ocr.recognize(self.render(redactions=False), recognized)
+
+    def _update_text_bar(self) -> None:
+        running = self.ocr_running is not None and self.ocr_running is self.states[self.pos]
+        valid = self._words_valid()
+        self.text_spinner.set_visible(running)
+        if running:
+            self.text_spinner.start()
+            text = "Text wird erkannt …"
+        else:
+            self.text_spinner.stop()
+            if self.text_note:
+                text = self.text_note
+            elif not valid:
+                text = "Texterkennung ist nicht installiert."
+            elif self.ocr_failed:
+                text = "Die Texterkennung ist fehlgeschlagen."
+            elif not self.words:
+                text = "Kein Text gefunden."
+            elif self.sel:
+                text = f"{self.sel[1] - self.sel[0] + 1} von {len(self.words)} Wörtern markiert"
+            else:
+                text = f"{len(self.words)} Wörter erkannt – zum Markieren über den Text ziehen"
+        self.text_label.set_text(text)
+        has_words = valid and bool(self.words) and not running
+        self.text_buttons["all"].set_sensitive(has_words)
+        self.text_buttons["redact"].set_sensitive(has_words)
+        self.text_buttons["selection"].set_sensitive(has_words and self.sel is not None)
+
+    def _word_at(self, p: Point, nearest: bool = False) -> int | None:
+        """Wort unter p; mit nearest das nächstgelegene (zeilentreu: Höhe zählt doppelt)."""
+        if not self._words_valid() or not self.words:
+            return None
+        tol = 3 / self._view()[2]
+        best, best_d = None, math.inf
+        for i, w in enumerate(self.words):
+            dx = max(w.x - p[0], 0, p[0] - (w.x + w.w))
+            dy = max(w.y - p[1], 0, p[1] - (w.y + w.h))
+            if dx <= tol and dy <= tol:
+                return i
+            d = math.hypot(dx, 2 * dy)
+            if d < best_d:
+                best, best_d = i, d
+        return best if nearest else None
+
+    def _set_selection(self, sel: tuple[int, int] | None) -> None:
+        if sel != self.sel:
+            self.sel, self.text_note = sel, ""
+            self._update_text_bar()
+            self.canvas.queue_draw()
+
+    def _text_press(self, p: Point) -> None:
+        i = self._word_at(p)
+        self.sel_anchor = i
+        self._set_selection(None if i is None else (i, i))
+
+    def _text_motion(self, p: Point) -> None:
+        assert self.sel_anchor is not None
+        i = self._word_at(p, nearest=True)
+        if i is not None:
+            self._set_selection((min(self.sel_anchor, i), max(self.sel_anchor, i)))
+
+    def _copy_text(self, selection: bool) -> None:
+        if not self._words_valid() or not self.words:
+            return
+        lo, hi = self.sel if selection and self.sel else (0, len(self.words) - 1)
+        text = ocr.text_of(self.words[lo:hi + 1])
+        try:
+            output.copy_text(text)
+        except (OSError, subprocess.CalledProcessError) as e:
+            self.text_note = f"Kopieren fehlgeschlagen: {e}"
+        else:
+            n = hi - lo + 1
+            self.text_note = f"{n} {'Wort' if n == 1 else 'Wörter'} in die Zwischenablage kopiert."
+        self._update_text_bar()
+
+    def _redact_private(self) -> None:
+        if not self._words_valid():
+            return
+        boxes = ocr.private_boxes(self.words)
+        if not boxes:
+            self.text_note = "Nichts gefunden (E-Mail-Adressen, Telefonnummern, IBANs)."
+            self._update_text_bar()
+            return
+        self.text_note = (f"{len(boxes)} {'Stelle' if len(boxes) == 1 else 'Stellen'} "
+                          "geschwärzt – Strg+Z nimmt es zurück.")
+        new = tuple(Item("redact", (0, 0, 0), 0, [(x0 - 2, y0 - 2), (x1 + 2, y1 + 2)])
+                    for x0, y0, x1, y1 in boxes)
+        self._commit((*self.items, *new), self.crop)      # erkennt danach neu
+
     # ------------------------------------------------------------ Ablegen
-    def render(self) -> GdkPixbuf.Pixbuf:
+    def render(self, redactions: bool = True) -> GdkPixbuf.Pixbuf:
         """Das fertige Bild: Zuschnitt aus dem Original, Striche darüber."""
         cx, cy, cw, ch = self.crop
         surface = cairo.ImageSurface(cairo.FORMAT_RGB24, cw, ch)
         cr = cairo.Context(surface)
         cr.translate(-cx, -cy)
-        self._paint(cr, list(self.items))
+        self._paint(cr, [it for it in self.items if redactions or it.kind != "redact"])
         surface.flush()
         return Gdk.pixbuf_get_from_surface(surface, 0, 0, cw, ch)
 

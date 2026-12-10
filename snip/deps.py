@@ -16,21 +16,30 @@ from .widgets import ProgressWindow, ask, show_text
 # Programme, die snip aufruft, und Python-Module (Präfix "py:"), die es importiert.
 # Python mit GTK prüft schon der Starter.
 REQUIRED = ["ffmpeg", "xclip", "gifsicle", "notify-send", "py:Xlib", "py:cairo"]
+# Erst beim Benutzen nachinstalliert: "ocr" = tesseract mit deutscher Sprache
+OPTIONAL = ["ocr"]
 
 
-def _present(item: str) -> bool:
+def present(item: str) -> bool:
+    if item == "ocr":
+        from . import ocr
+        return ocr.available()
     if item.startswith("py:"):
         return importlib.util.find_spec(item[3:]) is not None
     return shutil.which(item) is not None
 
 
 def missing() -> list[str]:
-    return [item for item in REQUIRED if not _present(item)]
+    return [item for item in REQUIRED if not present(item)]
 
 
 def _names(items: list[str]) -> str:
     """Für Meldungen: "py:Xlib" → "Python-Modul Xlib"."""
-    return ", ".join(f"Python-Modul {i[3:]}" if i.startswith("py:") else i for i in items)
+    def name(i: str) -> str:
+        if i == "ocr":
+            return "Texterkennung (tesseract mit Deutsch)"
+        return f"Python-Modul {i[3:]}" if i.startswith("py:") else i
+    return ", ".join(name(i) for i in items)
 
 
 def package_manager() -> str | None:
@@ -42,6 +51,11 @@ def package_names(cmd: str, pm: str) -> list[str]:
         return {"apt-get": ["libnotify-bin"], "zypper": ["libnotify-tools"]}.get(pm, ["libnotify"])
     if cmd == "py:Xlib":
         return {"pacman": ["python-xlib"], "zypper": ["python3-python-xlib"]}.get(pm, ["python3-xlib"])
+    if cmd == "ocr":
+        return {"apt-get": ["tesseract-ocr", "tesseract-ocr-deu"],
+                "dnf": ["tesseract", "tesseract-langpack-deu"],
+                "pacman": ["tesseract", "tesseract-data-deu", "tesseract-data-eng"],
+                "zypper": ["tesseract-ocr", "tesseract-ocr-traineddata-german"]}[pm]
     if cmd == "py:cairo":   # GTK-Anbindung für Cairo, bringt pycairo mit
         return {"apt-get": ["python3-gi-cairo"], "pacman": ["python-cairo"],
                 "zypper": ["python3-cairo"]}.get(pm, ["python3-gobject-cairo"])
@@ -105,8 +119,11 @@ def _run_with_progress(pulsate: bool, produce: Callable[[Callable[[str], None]],
     threading.Thread(target=worker, daemon=True).start()
 
 
-def install(cmds: list[str], done: Callable[[bool], None]) -> None:
-    """Fragt nach und installiert die fehlenden Programme; danach done(alles_da)."""
+def install(cmds: list[str], done: Callable[[bool], None], purpose: str = "snip") -> None:
+    """Fragt nach und installiert die fehlenden Programme; danach done(alles_da).
+
+    purpose steht in der Rückfrage: "Für <purpose> fehlen folgende Pakete".
+    """
     pm = package_manager()
     if pm is None:
         notify(f"Fehlende Programme: {_names(cmds)}\nBitte über den Paketmanager installieren.",
@@ -116,7 +133,7 @@ def install(cmds: list[str], done: Callable[[bool], None]) -> None:
     pkgs = [p for c in cmds for p in package_names(c, pm)]
     manual = "sudo " + " ".join(install_command(pm, pkgs))
 
-    if not ask(f"Für snip fehlen folgende Pakete:\n\n    {' '.join(pkgs)}\n\nJetzt installieren?"):
+    if not ask(f"Für {purpose} fehlen folgende Pakete:\n\n    {' '.join(pkgs)}\n\nJetzt installieren?"):
         notify(f"Abgebrochen. Manuell installieren mit:\n{manual}", "dialog-error")
         done(False)
         return
@@ -145,7 +162,7 @@ def install(cmds: list[str], done: Callable[[bool], None]) -> None:
         elif rc:
             show_text(f"snip – Installation fehlgeschlagen (Code {rc})", log)
             done(False)
-        elif still := missing():
+        elif still := [c for c in cmds if not present(c)]:
             notify(f"Installation unvollständig, es fehlt noch: {_names(still)}", "dialog-error")
             done(False)
         else:
@@ -157,6 +174,8 @@ def install(cmds: list[str], done: Callable[[bool], None]) -> None:
 
 def check_cli() -> int:
     """snip --check: Ergebnis im Terminal ausgeben."""
+    if extra := [c for c in OPTIONAL if not present(c)]:
+        print(f"snip: optional, wird bei Bedarf nachinstalliert: {_names(extra)}")
     need = missing()
     if not need:
         print("snip: alle Abhängigkeiten vorhanden.")
