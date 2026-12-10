@@ -8,10 +8,28 @@ Wird der Ordner verschoben, den Verweis neu anlegen:
 
     ln -sf "$PWD/snip-py" ~/.local/bin/snip-py
 
+## Druck-Taste
+
+Die Druck-Taste belegt nicht Cinnamon, sondern der Tastenwächter `snip-py --hotkey`. Er läuft
+im Hintergrund und wird beim Anmelden gestartet (`~/.config/autostart/snip-hotkey.desktop`):
+
+    [Desktop Entry]
+    Type=Application
+    Name=snip Tastenwächter
+    Exec=/home/tommi/.local/bin/snip-py --hotkey
+    X-GNOME-Autostart-enabled=true
+
+Grund: Ein offenes Kontextmenü (z. B. Rechtsklick auf den Desktop) hält die Tastatur fest,
+ein Cinnamon-Tastenkürzel kommt dann nicht an. Der Wächter liest die rohen Tastenereignisse
+von XInput 2, die auch dann ankommen. Ein Cinnamon-Tastenkürzel für `Print` darf es daneben
+nicht geben, sonst meldet der Wächter „Druck-Taste ist schon belegt“ und beendet sich.
+Umschalt/Strg/Alt+Druck bleiben bei Cinnamon.
+
 | Datei | Aufgabe |
 |---|---|
 | `snip/app.py` | Ablauf und Einzelinstanz: ein zweiter Aufruf geht an die laufende Instanz (beendet bzw. pausiert die Aufnahme) |
 | `snip/freeze.py` | Bildschirm einfrieren, Leiste anzeigen, Bereich / Fenster / Vollbild auswählen |
+| `snip/hotkey.py` | Tastenwächter: startet snip bei Druck, auch wenn ein Menü die Tastatur festhält |
 | `snip/windows.py` | Position der sichtbaren Fenster auslesen (für den Fenster-Modus) |
 | `snip/editor.py` | Screenshot bearbeiten (Stift, Marker, Formen, Schwärzen, Zuschneiden) und ablegen |
 | `snip/ocr.py` | Texterkennung mit tesseract, Persönliches (E-Mail, Telefon, IBAN) finden |
@@ -47,7 +65,7 @@ Bearbeitungsfenster:
 - **Ablegen:** `Enter` oder `Strg+C` kopiert, `Strg+S` speichert, `Strg+Umschalt+S` fragt nach
   dem Namen. `Esc` verwirft (mit Rückfrage, wenn schon etwas geändert wurde).
 
-Aufrufe: `snip-py`, `snip-py --pause`, `snip-py --check`, `snip-py --demo-install`.
+Aufrufe: `snip-py`, `snip-py --pause`, `snip-py --hotkey`, `snip-py --check`, `snip-py --demo-install`.
 
 Benötigt: Python 3.11+ mit PyGObject (GTK 3), pycairo und python-xlib, dazu ffmpeg, xclip, gifsicle, notify-send.
 Für die Texterkennung tesseract mit Deutsch (`tesseract-ocr-deu`); snip bietet die Installation beim ersten Benutzen an.
