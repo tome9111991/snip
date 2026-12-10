@@ -1,4 +1,4 @@
-"""Ablauf: Druck-Taste → Einfrieren + Auswahl → Screenshot oder Aufnahme.
+"""Ablauf: Druck-Taste → Einfrieren + Auswahl → Bearbeiten und Ablegen oder Aufnahme.
 
 snip läuft nur einmal. Ein weiterer Aufruf (erneuter Druck auf die Taste) landet
 über D-Bus bei der laufenden Instanz: läuft eine Aufnahme, wird sie beendet,
@@ -12,8 +12,9 @@ import signal
 from gi.repository import Gio, GLib, Gtk
 
 from . import config, deps
+from .editor import Editor
 from .freeze import FreezeOverlay, Selection
-from .output import deliver_screenshot, finish_recording
+from .output import finish_recording
 from .recorder import Recorder
 from .util import notify, stamp
 
@@ -96,7 +97,7 @@ class SnipApp(Gtk.Application):
             GLib.timeout_add(200, self._start_recording, sel)
 
     def _deliver(self, pixbuf) -> bool:
-        deliver_screenshot(self.cfg, pixbuf, self._end)
+        Editor(self.cfg, pixbuf, self._end)      # ruft _end, sobald das Fenster zu ist
         return False
 
     def _start_recording(self, sel: Selection) -> bool:

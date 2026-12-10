@@ -1,4 +1,7 @@
-"""Was nach der Aufnahme passiert: Screenshot ablegen, Video bzw. GIF fertigstellen."""
+"""Was nach der Aufnahme passiert: Screenshot ablegen, Video bzw. GIF fertigstellen.
+
+Bearbeitet wird ein Screenshot vorher in editor.py; von dort kommt store().
+"""
 from __future__ import annotations
 
 import shutil
@@ -16,13 +19,6 @@ from .widgets import ProgressWindow
 CLIPBOARD, SAVE, BOTH, SAVE_AS = 1, 2, 3, 4
 
 
-def _preview(pixbuf: GdkPixbuf.Pixbuf, max_w: int = 420, max_h: int = 260) -> GdkPixbuf.Pixbuf:
-    w, h = pixbuf.get_width(), pixbuf.get_height()
-    scale = min(1.0, max_w / w, max_h / h)
-    return pixbuf.scale_simple(max(1, int(w * scale)), max(1, int(h * scale)),
-                               GdkPixbuf.InterpType.BILINEAR)
-
-
 def _copy_to_clipboard(pixbuf: GdkPixbuf.Pixbuf) -> None:
     # xclip bleibt im Hintergrund und hält das Bild bereit, auch nachdem snip beendet ist.
     _, data = pixbuf.save_to_bufferv("png", [], [])
@@ -30,8 +26,9 @@ def _copy_to_clipboard(pixbuf: GdkPixbuf.Pixbuf) -> None:
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
 
 
-def _ask_filename(suggestion: Path) -> Path | None:
-    dialog = Gtk.FileChooserDialog(title="Screenshot speichern", action=Gtk.FileChooserAction.SAVE)
+def _ask_filename(suggestion: Path, parent: Gtk.Window | None) -> Path | None:
+    dialog = Gtk.FileChooserDialog(title="Screenshot speichern", action=Gtk.FileChooserAction.SAVE,
+                                   transient_for=parent, modal=True)
     dialog.add_buttons("Abbrechen", Gtk.ResponseType.CANCEL, "Speichern", Gtk.ResponseType.ACCEPT)
     dialog.set_default_response(Gtk.ResponseType.ACCEPT)
     dialog.set_do_overwrite_confirmation(True)
@@ -49,49 +46,35 @@ def _ask_filename(suggestion: Path) -> Path | None:
     return Path(name) if answer == Gtk.ResponseType.ACCEPT and name else None
 
 
-def deliver_screenshot(cfg: Config, pixbuf: GdkPixbuf.Pixbuf, done: Callable[[], None]) -> None:
-    """Fragt, wohin mit dem Screenshot (Zwischenablage, Datei, beides …)."""
-    dialog = Gtk.Dialog(title="snip")
-    dialog.set_keep_above(True)
-    dialog.set_position(Gtk.WindowPosition.CENTER)
-    dialog.set_resizable(False)
-    area = dialog.get_content_area()
-    area.set_spacing(10)
-    area.set_border_width(12)
-    area.pack_start(Gtk.Image.new_from_pixbuf(_preview(pixbuf)), False, False, 0)
-    area.pack_start(Gtk.Label(label="Screenshot aufgenommen. Wohin damit?"), False, False, 0)
-    for label, response in (("Verwerfen", Gtk.ResponseType.CANCEL),
-                            ("Speichern unter …", SAVE_AS),
-                            ("📋+💾 Beides", BOTH),
-                            ("💾 Speichern", SAVE),
-                            ("📋 Zwischenspeicher", CLIPBOARD)):
-        dialog.add_button(label, response)
-    dialog.set_default_response(CLIPBOARD)
-    dialog.show_all()
-    dialog.present()
-    answer = dialog.run()
-    dialog.destroy()
+def store(cfg: Config, pixbuf: GdkPixbuf.Pixbuf, action: int,
+          parent: Gtk.Window | None = None) -> bool:
+    """Screenshot in die Zwischenablage und/oder in eine Datei.
 
+    False, wenn nichts abgelegt wurde (Speichern unter abgebrochen, Fehler):
+    dann bleibt das Bearbeitungsfenster offen und nichts geht verloren.
+    """
     file: Path | None = cfg.pictures / f"Screenshot_{stamp()}.png"
     try:
-        if answer in (CLIPBOARD, BOTH):
-            _copy_to_clipboard(pixbuf)
-        if answer == SAVE_AS:
+        if action == SAVE_AS:
             cfg.pictures.mkdir(parents=True, exist_ok=True)
-            file = _ask_filename(file)
-        if file and answer in (SAVE, BOTH, SAVE_AS):
+            file = _ask_filename(file, parent)
+            if file is None:
+                return False
+        if action in (CLIPBOARD, BOTH):
+            _copy_to_clipboard(pixbuf)
+        if action in (SAVE, BOTH, SAVE_AS):
             file.parent.mkdir(parents=True, exist_ok=True)
             pixbuf.savev(str(file), "png", [], [])
     except (OSError, GLib.Error, subprocess.CalledProcessError) as e:
         notify(f"Fehler beim Ablegen des Screenshots:\n{e}", "dialog-error")
+        return False
+    if action == CLIPBOARD:
+        notify("In den Zwischenspeicher kopiert.", "edit-copy")
+    elif action == BOTH:
+        notify(f"Im Zwischenspeicher und gespeichert:\n{file}")
     else:
-        if answer == CLIPBOARD:
-            notify("In den Zwischenspeicher kopiert.", "edit-copy")
-        elif answer == BOTH:
-            notify(f"Im Zwischenspeicher und gespeichert:\n{file}")
-        elif answer in (SAVE, SAVE_AS) and file:
-            notify(f"Gespeichert:\n{file}")
-    done()
+        notify(f"Gespeichert:\n{file}")
+    return True
 
 
 # ------------------------------------------------------------------ Video / GIF

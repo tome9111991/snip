@@ -13,8 +13,9 @@ Wird der Ordner verschoben, den Verweis neu anlegen:
 | `snip/app.py` | Ablauf und Einzelinstanz: ein zweiter Aufruf geht an die laufende Instanz (beendet bzw. pausiert die Aufnahme) |
 | `snip/freeze.py` | Bildschirm einfrieren, Leiste anzeigen, Bereich / Fenster / Vollbild auswählen |
 | `snip/windows.py` | Position der sichtbaren Fenster auslesen (für den Fenster-Modus) |
+| `snip/editor.py` | Screenshot bearbeiten (Stift, Marker, Formen, Schwärzen, Zuschneiden) und ablegen |
 | `snip/recorder.py` | Videoaufnahme mit Rahmen, Steuerfeld, Leistensymbol und Pause |
-| `snip/output.py` | Screenshot ablegen (Dialog), Video zusammenfügen, GIF erstellen |
+| `snip/output.py` | Screenshot ablegen (Zwischenablage/Datei), Video zusammenfügen, GIF erstellen |
 | `snip/deps.py` | fehlende Programme erkennen und installieren |
 | `snip/config.py` | Einstellungen aus `~/.config/snip/config.toml` (Vorlage: `config.example.toml`) |
 | `snip/widgets.py` | Fortschrittsfenster, Ja/Nein-Frage, Textanzeige |
@@ -27,7 +28,19 @@ Druck-Taste friert den Bildschirm ein. Oben erscheint eine Leiste:
 - **Art:** ▭ Bereich aufziehen, 🪟 Fenster anklicken oder 🖥️ Vollbild (Tasten `1` `2` `3`)
 - `Esc` bricht ab (beim Aufziehen erst nur das Rechteck), Rechtsklick verwirft das Rechteck
 
-Ein Bild landet im Ablage-Dialog, ein Video startet sofort. Erneuter Druck beendet die Aufnahme.
+Ein Video startet sofort, erneuter Druck beendet die Aufnahme. Ein Bild öffnet sich im
+Bearbeitungsfenster:
+
+- **Werkzeuge** (Tasten `1`–`8`): Stift, Textmarker, Pfeil, Rechteck, Ellipse, Schwärzen,
+  Radierer (löscht ganze Striche), Zuschneiden. Mit `Umschalt` rastet der Pfeil in 45°-Schritten
+  ein, Rechteck und Ellipse werden gleichmäßig. Rechtsklick bricht den aktuellen Strich ab.
+- **Zuschneiden** zeigt das ganze Bild, das Weggeschnittene abgedunkelt. Den gestrichelten
+  Rahmen an Ecken und Kanten ziehen, innen anfassen zum Verschieben, außerhalb neu aufziehen.
+  `Enter` kehrt zum vorigen Werkzeug zurück.
+- **Farbe und Stärke** gelten für Stift und Formen gemeinsam, der Textmarker hat eigene.
+- `Strg+Z` / `Strg+Y` nimmt zurück bzw. wiederholt, auch das Zuschneiden.
+- **Ablegen:** `Enter` oder `Strg+C` kopiert, `Strg+S` speichert, `Strg+Umschalt+S` fragt nach
+  dem Namen. `Esc` verwirft (mit Rückfrage, wenn schon etwas geändert wurde).
 
 Aufrufe: `snip-py`, `snip-py --pause`, `snip-py --check`, `snip-py --demo-install`.
 
