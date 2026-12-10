@@ -1,0 +1,24 @@
+#!/usr/bin/env python3
+"""Starter für snip (Python-Version).
+
+Liegt im Projektordner neben dem Code. In ~/.local/bin steht nur ein Verweis
+(Symlink) hierher; realpath folgt dem Verweis, so wird der Code immer gefunden.
+"""
+import os
+import shutil
+import subprocess
+import sys
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+
+try:
+    from snip.__main__ import main
+except (ImportError, ValueError) as e:   # Python-GTK fehlt
+    msg = ("Python-GTK fehlt. Installieren mit:\n"
+           "sudo apt install python3-gi gir1.2-gtk-3.0\n\n" + str(e))
+    print("snip:", msg, file=sys.stderr)
+    if shutil.which("notify-send"):
+        subprocess.run(["notify-send", "-a", "snip", "-i", "dialog-error", "snip", msg])
+    sys.exit(1)
+
+sys.exit(main())

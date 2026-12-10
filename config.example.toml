@@ -1,0 +1,19 @@
+# Einstellungen für snip. Zum Benutzen kopieren nach:  ~/.config/snip/config.toml
+# Alles ist optional – was fehlt, bekommt den hier gezeigten Standardwert.
+
+[paths]
+# pictures = "~/Bilder/Screenshots"
+# videos   = "~/Videos/Aufnahmen"
+
+[video]
+# fps = 30            # Bildrate der Aufnahme
+
+[gif]
+# Kleiner = kleinere Datei, aber gröber.
+#   Ausgewogen (Standard):  fps 12, max_width 800, colors 128, lossy 60  → ca. 1/4 der Größe
+#   Sehr klein:             fps 10, max_width 640, colors  64, lossy 100 → ca. 1/10
+#   Beste Qualität:         fps 15, max_width 960, colors 256, lossy 0
+# fps       = 12      # Bilder pro Sekunde
+# max_width = 800     # maximale Breite in Pixeln, größere werden verkleinert
+# colors    = 128     # Anzahl Farben (2–256)
+# lossy     = 60      # verlustbehaftete Kompression mit gifsicle (0 = aus, bis ca. 200)
