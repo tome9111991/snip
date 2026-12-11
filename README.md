@@ -43,8 +43,8 @@ Umschalt/Strg/Alt+Druck bleiben bei Cinnamon.
 
 Druck-Taste friert den Bildschirm ein. Oben erscheint eine Leiste:
 
-- **Ziel:** 📷 Bild, 🎬 MP4 oder 🎞️ GIF (Tasten `B` `M` `G`)
-- **Art:** ▭ Bereich aufziehen, 🪟 Fenster anklicken oder 🖥️ Vollbild (Tasten `1` `2` `3`)
+- **Ziel:** Bild, MP4 oder GIF (Tasten `B` `M` `G`, stehen auch an den Knöpfen)
+- **Art:** Bereich aufziehen, Fenster anklicken oder Vollbild (Tasten `1` `2` `3`)
 - `Esc` bricht ab (beim Aufziehen erst nur das Rechteck), Rechtsklick verwirft das Rechteck
 
 Ein Video startet nach einem kurzen Countdown (3 s, einstellbar mit `[video] countdown`,
