@@ -1,10 +1,8 @@
 """Einfrieren und Auswählen.
 
 Fotografiert sofort den ganzen Bildschirm (auch offene Kontextmenüs), zeigt das
-Bild abgedunkelt als Standbild über allen Monitoren und darüber eine Leiste:
-
-    [ Bild B | MP4 M | GIF G ]  [ Bereich 1 | Fenster 2 | Vollbild 3 ]  (✕)
-    darunter ein Hinweis, was als Nächstes zu tun ist
+Bild abgedunkelt als Standbild über allen Monitoren und darüber die Startleiste
+(startbar.py).
 
 Ziel (Bild/Video) und Art der Auswahl lassen sich frei kombinieren. Im Bereich-
 Modus zieht man ein Rechteck auf, im Fenster-Modus klickt man ein Fenster an,
@@ -20,57 +18,12 @@ from typing import Callable
 import cairo
 from gi.repository import Gdk, GdkPixbuf, GLib, Gtk
 
-from .util import add_css
+from .startbar import StartBar
 from .windows import Rect, visible_windows
-
-# (Schlüssel, Beschriftung, Taste)
-TARGETS = [("image", "Bild", "b"), ("mp4", "MP4", "m"), ("gif", "GIF", "g")]
-SHAPES = [("area", "Bereich", "1"), ("window", "Fenster", "2"), ("full", "Vollbild", "3")]
-# Symbole aus dem Theme; die Arten zeichnen wir selbst (siehe _draw_shape_icon)
-TARGET_ICONS = {"image": "camera-photo-symbolic", "mp4": "camera-video-symbolic",
-                "gif": "media-playlist-repeat-symbolic"}
-HINTS = {"area": "Rechteck aufziehen  ·  Rechtsklick verwirft  ·  Esc bricht ab",
-         "window": "Fenster anklicken  ·  Esc bricht ab",
-         "full": "Esc bricht ab"}
 
 COLORS = {"image": (0.21, 0.52, 0.89), "mp4": (0.88, 0.11, 0.14), "gif": (0.88, 0.11, 0.14)}
 DIM = 0.45          # wie stark alles außerhalb der Auswahl abgedunkelt wird
 MIN_SIZE = 5        # kleinere Rechtecke gelten als versehentlicher Klick
-
-CSS = b"""
-.snip-toolbar {
-    background-color: rgba(30,30,34,0.97);
-    border: 1px solid rgba(255,255,255,0.10);
-    border-radius: 14px; padding: 8px 8px 6px 8px;
-    box-shadow: 0 8px 28px rgba(0,0,0,0.5);
-}
-.snip-seg { background-color: rgba(255,255,255,0.05); border-radius: 10px; padding: 3px; }
-
-.snip-toolbar button {
-    background-image: none; background-color: transparent;
-    border: none; border-radius: 8px; box-shadow: none;
-    text-shadow: none; -gtk-icon-shadow: none; outline-color: transparent;
-    color: rgba(255,255,255,0.78); padding: 5px 9px 5px 10px;
-    transition: background-color 120ms ease-out, color 120ms ease-out;
-}
-.snip-toolbar button label         { color: inherit; }
-.snip-toolbar button:hover         { background-color: rgba(255,255,255,0.10); color: #ffffff; }
-.snip-toolbar button:checked       { background-color: rgba(255,255,255,0.18); color: #ffffff; }
-.snip-toolbar button.photo:checked { background-color: #3584e4; }
-.snip-toolbar button.rec:checked   { background-color: #e01b24; }
-
-.snip-kbd {
-    font-size: 8pt; font-weight: bold;
-    color: rgba(255,255,255,0.45); background-color: rgba(255,255,255,0.08);
-    border-radius: 4px; padding: 0 5px;
-}
-.snip-toolbar button:checked .snip-kbd { color: #ffffff; background-color: rgba(255,255,255,0.22); }
-
-.snip-toolbar button.snip-close { border-radius: 999px; min-width: 34px; min-height: 34px; padding: 0; }
-.snip-toolbar button.snip-close:hover { background-color: rgba(224,27,36,0.9); }
-
-.snip-hint { color: rgba(255,255,255,0.5); font-size: 9pt; }
-"""
 
 
 @dataclass
@@ -101,31 +54,6 @@ def _send_escape() -> None:
         pass
 
 
-def _draw_shape_icon(area: Gtk.DrawingArea, cr: cairo.Context, shape: str) -> bool:
-    """Kleine Symbole für Bereich, Fenster und Vollbild in der Textfarbe des Knopfs."""
-    style = area.get_style_context()
-    c = style.get_color(style.get_state())
-    cr.set_source_rgba(c.red, c.green, c.blue, c.alpha)
-    cr.set_line_width(1.5)
-    if shape == "area":                         # gestricheltes Rechteck
-        cr.set_dash([2.5, 2])
-        cr.rectangle(1.75, 3.25, 12.5, 9.5)
-        cr.stroke()
-    elif shape == "window":                     # Fenster mit Titelleiste
-        cr.rectangle(1.75, 2.75, 12.5, 10.5)
-        cr.stroke()
-        cr.rectangle(1.75, 2.75, 12.5, 3)
-        cr.fill()
-    else:                                       # vier Ecken: ganzer Bildschirm
-        for x, y, dx, dy in ((1.75, 2.75, 1, 1), (14.25, 2.75, -1, 1),
-                             (1.75, 13.25, 1, -1), (14.25, 13.25, -1, -1)):
-            cr.move_to(x, y + 4 * dy)
-            cr.line_to(x, y)
-            cr.line_to(x + 4 * dx, y)
-        cr.stroke()
-    return True
-
-
 class FreezeOverlay:
     def __init__(self, on_done: Done, target: str = "image", shape: str = "area"):
         root = Gdk.get_default_root_window()
@@ -152,7 +80,6 @@ class FreezeOverlay:
         self.esc_sent = 0
         self.esc_until = 0          # bis dahin ist ein Esc unser eigenes, fürs Kontextmenü
 
-        add_css(CSS)
         self._build()
         # Fensterliste erst nach dem Anzeigen holen, damit das Standbild sofort erscheint
         GLib.idle_add(self._load_windows)
@@ -189,7 +116,9 @@ class FreezeOverlay:
             overlay = Gtk.Overlay()
             overlay.add(area)
             if mon == toolbar_mon:
-                overlay.add_overlay(self._build_toolbar())
+                self.bar = StartBar(self.target, self.shape, on_target=self._set_target,
+                                    on_shape=self._set_shape, on_cancel=self._cancel)
+                overlay.add_overlay(self.bar)
                 win.connect("map-event", self._on_map)
 
             win.add(overlay)
@@ -200,69 +129,6 @@ class FreezeOverlay:
             if mon == toolbar_mon:
                 win.present()
             self.windows.append(win)
-
-    def _build_toolbar(self) -> Gtk.Box:
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        box.get_style_context().add_class("snip-toolbar")
-        box.set_halign(Gtk.Align.CENTER)
-        box.set_valign(Gtk.Align.START)
-        box.set_margin_top(16)
-        row = Gtk.Box(spacing=8)
-
-        def radio_group(items: list[tuple[str, str, str]], active: str,
-                        on_toggle: Callable[[str], None],
-                        icon: Callable[[str], Gtk.Widget]) -> dict[str, Gtk.RadioButton]:
-            seg = Gtk.Box(spacing=2)
-            seg.get_style_context().add_class("snip-seg")
-            buttons: dict[str, Gtk.RadioButton] = {}
-            group = None
-            for key, label, shortcut in items:
-                b = Gtk.RadioButton.new_from_widget(group)
-                group = group or b
-                b.set_mode(False)               # wie ein Knopf aussehen, nicht wie ein Kreis
-                b.set_can_focus(False)
-                inner = Gtk.Box(spacing=7)
-                inner.pack_start(icon(key), False, False, 0)
-                inner.pack_start(Gtk.Label(label=label), False, False, 0)
-                kbd = Gtk.Label(label=shortcut.upper(), valign=Gtk.Align.CENTER)
-                kbd.get_style_context().add_class("snip-kbd")
-                inner.pack_start(kbd, False, False, 2)
-                b.add(inner)
-                b.set_active(key == active)
-                b.connect("toggled", lambda btn, k=key: btn.get_active() and on_toggle(k))
-                seg.pack_start(b, False, False, 0)
-                buttons[key] = b
-            row.pack_start(seg, False, False, 0)
-            return buttons
-
-        def target_icon(key: str) -> Gtk.Widget:
-            return Gtk.Image.new_from_icon_name(TARGET_ICONS[key], Gtk.IconSize.MENU)
-
-        def shape_icon(key: str) -> Gtk.Widget:
-            area = Gtk.DrawingArea(valign=Gtk.Align.CENTER)
-            area.set_size_request(16, 16)
-            area.connect("draw", _draw_shape_icon, key)
-            return area
-
-        self.target_buttons = radio_group(TARGETS, self.target, self._set_target, target_icon)
-        self.target_buttons["image"].get_style_context().add_class("photo")
-        for key in ("mp4", "gif"):
-            self.target_buttons[key].get_style_context().add_class("rec")
-        self.shape_buttons = radio_group(SHAPES, self.shape, self._set_shape, shape_icon)
-
-        close = Gtk.Button(image=Gtk.Image.new_from_icon_name("window-close-symbolic",
-                                                              Gtk.IconSize.MENU),
-                           valign=Gtk.Align.CENTER, can_focus=False,
-                           tooltip_text="Abbrechen (Esc)")
-        close.get_style_context().add_class("snip-close")
-        close.connect("clicked", lambda *_: self._cancel())
-        row.pack_start(close, False, False, 0)
-
-        self.hint = Gtk.Label(label=HINTS[self.shape])
-        self.hint.get_style_context().add_class("snip-hint")
-        box.pack_start(row, False, False, 0)
-        box.pack_start(self.hint, False, False, 0)
-        return box
 
     def _load_windows(self) -> bool:
         self.window_rects = visible_windows()
@@ -280,13 +146,13 @@ class FreezeOverlay:
         self._redraw()
 
     def _set_shape(self, shape: str) -> None:
-        self.shape = shape
-        self.drag_start = None
-        self.hover = None
-        self.hint.set_label(HINTS[shape])
-        if shape == "full":
+        if shape != self.shape:
+            self.shape = shape
+            self.drag_start = None
+            self.hover = None
+            self._redraw()
+        if shape == "full":                     # auch erneut gewählt: sofort auswählen
             self._select_full()
-        self._redraw()
 
     def _select_full(self) -> None:
         if self.target == "image":              # Bild: alle Monitore
@@ -391,19 +257,7 @@ class FreezeOverlay:
             return True
         if self.chosen:
             return True
-        key = key.removeprefix("KP_").lower()
-        for name, _, k in TARGETS:
-            if key == k:
-                self.target_buttons[name].set_active(True)
-                return True
-        for name, _, k in SHAPES:
-            if key == k:
-                if name == "full" and self.shape_buttons[name].get_active():
-                    self._select_full()         # Vollbild war schon gewählt
-                else:
-                    self.shape_buttons[name].set_active(True)
-                return True
-        return False
+        return self.bar.handle_key(key.removeprefix("KP_").lower())
 
     # ------------------------------------------------------------ Zeichnen
     def _redraw(self) -> None:

@@ -28,7 +28,8 @@ Umschalt/Strg/Alt+Druck bleiben bei Cinnamon.
 | Datei | Aufgabe |
 |---|---|
 | `snip/app.py` | Ablauf und Einzelinstanz: ein zweiter Aufruf geht an die laufende Instanz (beendet bzw. pausiert die Aufnahme) |
-| `snip/freeze.py` | Bildschirm einfrieren, Leiste anzeigen, Bereich / Fenster / Vollbild auswählen |
+| `snip/freeze.py` | Bildschirm einfrieren, Bereich / Fenster / Vollbild auswählen |
+| `snip/startbar.py` | Startleiste über dem Standbild: Ziel, Art, Hinweis, verschiebbar |
 | `snip/hotkey.py` | Tastenwächter: startet snip bei Druck, auch wenn ein Menü die Tastatur festhält |
 | `snip/windows.py` | Position der sichtbaren Fenster auslesen (für den Fenster-Modus) |
 | `snip/editor.py` | Screenshot bearbeiten (Stift, Marker, Formen, Schwärzen, Zuschneiden) und ablegen |
@@ -46,6 +47,7 @@ Druck-Taste friert den Bildschirm ein. Oben erscheint eine Leiste:
 - **Ziel:** Bild, MP4 oder GIF (Tasten `B` `M` `G`, stehen auch an den Knöpfen)
 - **Art:** Bereich aufziehen, Fenster anklicken oder Vollbild (Tasten `1` `2` `3`)
 - `Esc` bricht ab (beim Aufziehen erst nur das Rechteck), Rechtsklick verwirft das Rechteck
+- Die Leiste lässt sich an jeder freien Stelle anfassen und verschieben, falls sie im Weg ist
 
 Ein Video startet nach einem kurzen Countdown (3 s, einstellbar mit `[video] countdown`,
 0 = sofort); erneuter Druck beendet die Aufnahme bzw. bricht den Countdown ab. Ein Bild öffnet sich im
