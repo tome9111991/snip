@@ -25,6 +25,7 @@ class Config:
     pictures: Path              # Ordner für Screenshots
     videos: Path                # Ordner für Aufnahmen
     fps: int = 30               # Bildrate der Videoaufnahme
+    countdown: int = 3          # Sekunden Countdown vor MP4/GIF (0 = sofort)
     gif_fps: int = 12           # GIF: Bilder pro Sekunde
     gif_max_width: int = 800    # GIF: maximale Breite, größere werden verkleinert
     gif_colors: int = 128       # GIF: Anzahl Farben (2–256)
@@ -36,6 +37,7 @@ _KEYS = {
     ("paths", "pictures"): "pictures",
     ("paths", "videos"): "videos",
     ("video", "fps"): "fps",
+    ("video", "countdown"): "countdown",
     ("gif", "fps"): "gif_fps",
     ("gif", "max_width"): "gif_max_width",
     ("gif", "colors"): "gif_colors",

@@ -47,7 +47,8 @@ Druck-Taste friert den Bildschirm ein. Oben erscheint eine Leiste:
 - **Art:** ▭ Bereich aufziehen, 🪟 Fenster anklicken oder 🖥️ Vollbild (Tasten `1` `2` `3`)
 - `Esc` bricht ab (beim Aufziehen erst nur das Rechteck), Rechtsklick verwirft das Rechteck
 
-Ein Video startet sofort, erneuter Druck beendet die Aufnahme. Ein Bild öffnet sich im
+Ein Video startet nach einem kurzen Countdown (3 s, einstellbar mit `[video] countdown`,
+0 = sofort); erneuter Druck beendet die Aufnahme bzw. bricht den Countdown ab. Ein Bild öffnet sich im
 Bearbeitungsfenster:
 
 - **Werkzeuge** (Tasten `1`–`8`): Stift, Textmarker, Pfeil, Rechteck, Ellipse, Schwärzen,

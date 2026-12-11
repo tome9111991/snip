@@ -7,6 +7,7 @@
 
 [video]
 # fps = 30            # Bildrate der Aufnahme
+# countdown = 3       # Sekunden Countdown vor dem Start (0 = sofort)
 
 [gif]
 # Kleiner = kleinere Datei, aber gröber.

@@ -7,6 +7,7 @@ bzw. mit --pause pausiert. Das ersetzt PID-Datei und Signale der Bash-Version.
 from __future__ import annotations
 
 import os
+import shutil
 import signal
 
 from gi.repository import Gio, GLib, Gtk
@@ -113,10 +114,15 @@ class SnipApp(Gtk.Application):
             self._end()
             return False
         self.recorder = Recorder(
-            sel.x, sel.y, w, h, self.cfg.fps,
+            sel.x, sel.y, w, h, self.cfg.fps, self.cfg.countdown,
             lambda parts, segdir: self._recorded(sel.target, out, parts, segdir))
         return False
 
     def _recorded(self, mode: str, out, parts: list[str], segdir: str) -> None:
+        cancelled = self.recorder is not None and self.recorder.cancelled
         self.recorder = None
+        if cancelled:                   # schon im Countdown abgebrochen: nichts zu melden
+            shutil.rmtree(segdir, ignore_errors=True)
+            self._end()
+            return
         finish_recording(self.cfg, mode, parts, segdir, out, self._end)
